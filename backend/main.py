@@ -2,11 +2,10 @@ import os
 import certifi
 from pathlib import Path
 from typing import Optional
-import pandas as pd
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 
 env_path = Path(__file__).resolve().parent.parent / ".env"
 load_dotenv(dotenv_path=env_path)
@@ -31,9 +30,10 @@ def get_mysql_engine():
         connect_args={"ssl": {"ca": certifi.where()}}
     )
 
-@app.get("/")
+@app.get("/api")
+@app.get("/api/")
 def root():
-    return {"status": "online", "message": "FastAPI Multi-DBMS Wisnus Aktif"}
+    return {"status": "online", "message": "FastAPI Multi-DBMS Wisnus Aktif di Vercel"}
 
 @app.get("/api/dashboard")
 def get_dashboard_data(
@@ -42,37 +42,72 @@ def get_dashboard_data(
     provinsi: Optional[str] = Query(None)
 ):
     try:
-        df_asal = pd.read_sql("SELECT * FROM perjalanan_asal", get_pg_engine())
-        df_tujuan = pd.read_sql("SELECT * FROM perjalanan_tujuan", get_mysql_engine())
-
+        conditions = []
+        params = {}
         if tahun is not None:
-            df_asal = df_asal[df_asal["tahun"] == tahun]
-            df_tujuan = df_tujuan[df_tujuan["tahun"] == tahun]
+            conditions.append("tahun = :tahun")
+            params["tahun"] = tahun
         if bulan is not None:
-            df_asal = df_asal[df_asal["bulan"] == bulan]
-            df_tujuan = df_tujuan[df_tujuan["bulan"] == bulan]
+            conditions.append("bulan = :bulan")
+            params["bulan"] = bulan
         if provinsi:
-            p = provinsi.strip().upper()
-            df_asal = df_asal[df_asal["provinsi"] == p]
-            df_tujuan = df_tujuan[df_tujuan["provinsi"] == p]
+            conditions.append("provinsi = :provinsi")
+            params["provinsi"] = provinsi.strip().upper()
 
-        df_merged = pd.merge(
-            df_asal, df_tujuan,
-            on=["provinsi", "tahun", "bulan", "nama_bulan"],
-            how="outer",
-            suffixes=("_asal", "_tujuan")
-        )
-        df_merged["jumlah_perjalanan_asal"] = df_merged["jumlah_perjalanan_asal"].fillna(0).astype(int)
-        df_merged["jumlah_perjalanan_tujuan"] = df_merged["jumlah_perjalanan_tujuan"].fillna(0).astype(int)
-        df_merged["net_flow"] = df_merged["jumlah_perjalanan_tujuan"] - df_merged["jumlah_perjalanan_asal"]
+        where_clause = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+
+        with get_pg_engine().connect() as pg_conn:
+            rows_asal = pg_conn.execute(
+                text(f"SELECT provinsi, tahun, bulan, nama_bulan, jumlah_perjalanan FROM perjalanan_asal{where_clause}"),
+                params
+            ).mappings().all()
+
+        with get_mysql_engine().connect() as my_conn:
+            rows_tujuan = my_conn.execute(
+                text(f"SELECT provinsi, tahun, bulan, nama_bulan, jumlah_perjalanan FROM perjalanan_tujuan{where_clause}"),
+                params
+            ).mappings().all()
+
+        merged = {}
+        for r in rows_asal:
+            key = (r["provinsi"], r["tahun"], r["bulan"], r["nama_bulan"])
+            merged[key] = {
+                "provinsi": r["provinsi"],
+                "tahun": r["tahun"],
+                "bulan": r["bulan"],
+                "nama_bulan": r["nama_bulan"],
+                "jumlah_perjalanan_asal": int(r["jumlah_perjalanan"] or 0),
+                "jumlah_perjalanan_tujuan": 0,
+            }
+
+        for r in rows_tujuan:
+            key = (r["provinsi"], r["tahun"], r["bulan"], r["nama_bulan"])
+            if key not in merged:
+                merged[key] = {
+                    "provinsi": r["provinsi"],
+                    "tahun": r["tahun"],
+                    "bulan": r["bulan"],
+                    "nama_bulan": r["nama_bulan"],
+                    "jumlah_perjalanan_asal": 0,
+                    "jumlah_perjalanan_tujuan": 0,
+                }
+            merged[key]["jumlah_perjalanan_tujuan"] = int(r["jumlah_perjalanan"] or 0)
+
+        data_list = sorted(merged.values(), key=lambda x: (x["tahun"], x["bulan"], x["provinsi"]))
+        total_asal = 0
+        total_tujuan = 0
+        for item in data_list:
+            item["net_flow"] = item["jumlah_perjalanan_tujuan"] - item["jumlah_perjalanan_asal"]
+            total_asal += item["jumlah_perjalanan_asal"]
+            total_tujuan += item["jumlah_perjalanan_tujuan"]
 
         return {
-            "total_records": len(df_merged),
+            "total_records": len(data_list),
             "summary": {
-                "total_asal": int(df_merged["jumlah_perjalanan_asal"].sum()),
-                "total_tujuan": int(df_merged["jumlah_perjalanan_tujuan"].sum())
+                "total_asal": total_asal,
+                "total_tujuan": total_tujuan
             },
-            "data": df_merged.sort_values(["tahun", "bulan", "provinsi"]).to_dict(orient="records")
+            "data": data_list
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

@@ -1,6 +1,4 @@
 fastapi
-uvicorn[standard]
-pandas
 sqlalchemy
 psycopg2-binary
 pymysql
