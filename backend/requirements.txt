@@ -1,8 +1,9 @@
+fastapi
+uvicorn[standard]
 pandas
 sqlalchemy
 psycopg2-binary
 pymysql
 cryptography
 python-dotenv
-streamlit
-plotly
+certifi

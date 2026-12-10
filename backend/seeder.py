@@ -1,11 +1,14 @@
 import os
 import re
 import glob
+import certifi
+from pathlib import Path
 import pandas as pd
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-load_dotenv()
+env_path = Path(__file__).resolve().parent.parent / ".env"
+load_dotenv(dotenv_path=env_path)
 
 BULAN_MAP = {
     "Januari": 1, "Februari": 2, "Maret": 3, "April": 4,
@@ -13,52 +16,20 @@ BULAN_MAP = {
     "September": 9, "Oktober": 10, "November": 11, "Desember": 12
 }
 
-def ensure_pg_database():
-    db_name = os.getenv("PG_DB")
-    # Koneksi ke database default 'postgres' untuk cek & buat database baru
-    admin_url = (
-        f"postgresql+psycopg2://{os.getenv('PG_USER')}:{os.getenv('PG_PASSWORD')}"
-        f"@{os.getenv('PG_HOST')}:{os.getenv('PG_PORT')}/postgres"
-    )
-    engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
-    with engine.connect() as conn:
-        exists = conn.execute(
-            text("SELECT 1 FROM pg_database WHERE datname = :name"),
-            {"name": db_name}
-        ).scalar()
-        if not exists:
-            conn.execute(text(f'CREATE DATABASE "{db_name}"'))
-            print(f"[PostgreSQL] Database '{db_name}' berhasil dibuat otomatis.")
-        else:
-            print(f"[PostgreSQL] Database '{db_name}' sudah ada.")
-    engine.dispose()
-
-def ensure_mysql_database():
-    db_name = os.getenv("MYSQL_DB")
-    # Koneksi ke server MySQL tanpa memilih database
-    admin_url = (
-        f"mysql+pymysql://{os.getenv('MYSQL_USER')}:{os.getenv('MYSQL_PASSWORD')}"
-        f"@{os.getenv('MYSQL_HOST')}:{os.getenv('MYSQL_PORT')}/"
-    )
-    engine = create_engine(admin_url)
-    with engine.connect() as conn:
-        conn.execute(text(f"CREATE DATABASE IF NOT EXISTS `{db_name}`"))
-        print(f"[MySQL] Database '{db_name}' siap digunakan.")
-    engine.dispose()
-
 def get_pg_engine():
-    url = (
-        f"postgresql+psycopg2://{os.getenv('PG_USER')}:{os.getenv('PG_PASSWORD')}"
-        f"@{os.getenv('PG_HOST')}:{os.getenv('PG_PORT')}/{os.getenv('PG_DB')}"
-    )
+    url = os.getenv("PG_URL")
+    if not url:
+        raise ValueError(f"PG_URL tidak ditemukan. Cek file: {env_path}")
     return create_engine(url)
 
 def get_mysql_engine():
-    url = (
-        f"mysql+pymysql://{os.getenv('MYSQL_USER')}:{os.getenv('MYSQL_PASSWORD')}"
-        f"@{os.getenv('MYSQL_HOST')}:{os.getenv('MYSQL_PORT')}/{os.getenv('MYSQL_DB')}"
+    url = os.getenv("MYSQL_URL")
+    if not url:
+        raise ValueError(f"MYSQL_URL tidak ditemukan. Cek file: {env_path}")
+    return create_engine(
+        url,
+        connect_args={"ssl": {"ca": certifi.where()}}
     )
-    return create_engine(url)
 
 def clean_bps_csv(filepath: str) -> pd.DataFrame:
     match = re.search(r"(20\d{2})", os.path.basename(filepath))
@@ -104,18 +75,13 @@ def load_all_files(pattern: str) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 def seed_databases():
-    print("=== 0. Cek & Buat Database Otomatis ===")
-    ensure_pg_database()
-    ensure_mysql_database()
-    print()
-
-    print("=== 1. ETL Data Provinsi Asal -> PostgreSQL ===")
+    print("=== 1. ETL Data Provinsi Asal -> Supabase (PostgreSQL) ===")
     df_asal = load_all_files("data/Asal *.csv")
     pg_engine = get_pg_engine()
     df_asal.to_sql("perjalanan_asal", pg_engine, if_exists="replace", index=False)
     print(f"Sukses! {len(df_asal)} baris masuk ke PostgreSQL (tabel: perjalanan_asal).\n")
 
-    print("=== 2. ETL Data Provinsi Tujuan -> MySQL ===")
+    print("=== 2. ETL Data Provinsi Tujuan -> TiDB Cloud (MySQL) ===")
     df_tujuan = load_all_files("data/Tujuan *.csv")
     mysql_engine = get_mysql_engine()
     df_tujuan.to_sql("perjalanan_tujuan", mysql_engine, if_exists="replace", index=False)
