@@ -1631,3 +1631,99 @@ dialog p {
 .plot-host:has(.js-plotly-plot) {
   height: auto;
 }
+
+/* ==========================================================================
+   Peta Choropleth
+   ========================================================================== */
+.map-host,
+.map-host .chart-empty {
+  height: clamp(210px, 36vw, 520px);
+}
+
+/* Kartu peta tidak terangkat saat hover agar posisi kursor di peta stabil. */
+.card:has(.map-host):hover {
+  transform: none;
+}
+
+.map-scale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.map-scale select {
+  width: auto;
+}
+
+.card:has(.map-rank) .section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.map-credit {
+  font-size: 10px;
+  color: #82948a;
+  margin-top: 8px;
+}
+
+.map-credit a {
+  text-decoration: underline;
+}
+
+.map-rank {
+  list-style: none;
+  columns: 3 230px;
+  column-gap: 18px;
+  margin: 12px 0 0;
+  padding: 0;
+  font-size: 11px;
+  color: #75877e;
+  counter-reset: peringkat;
+}
+
+.map-rank li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  break-inside: avoid;
+}
+
+.map-rank li::before {
+  counter-increment: peringkat;
+  content: counter(peringkat);
+  min-width: 18px;
+  text-align: right;
+}
+
+.map-rank button {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  background: transparent;
+  color: var(--ink);
+  padding: 7px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+}
+
+.map-rank button:hover {
+  background: #edf5ef;
+}
+
+.map-rank button[aria-pressed="true"] {
+  background: #fde8da;
+}
+
+@media (max-width: 420px) {
+  .rail nav .nav-btn,
+  .nav-indicator {
+    width: 36px;
+    height: 36px;
+  }
+}

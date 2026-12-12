@@ -2,6 +2,7 @@
 const icons = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
   trend: '<path d="m3 17 6-6 4 4 8-10m-6 0h6v6"/>',
+  map: '<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3ZM9 3v15m6-12v15"/>',
   pin: '<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
   users:
     '<circle cx="9" cy="8" r="3"/><path d="M3 20v-3a6 6 0 0 1 12 0v3m3-15a3 3 0 0 1 0 6m0 3a5 5 0 0 1 3 4v2"/>',
@@ -52,6 +53,7 @@ const D = WisnuData,
 const pages = [
   ["overview", "Ringkasan", "grid"],
   ["trends", "Tren bulanan", "trend"],
+  ["map", "Peta sebaran", "map"],
   ["asal", "Provinsi asal", "users"],
   ["tujuan", "Provinsi tujuan", "pin"],
   ["compare", "Komparasi", "chart"],
@@ -165,8 +167,78 @@ function overview() {
 }
 const provincePage = (s) =>
   `<div class="page-grid">${intro("Provinsi " + s, "Bandingkan peringkat, proporsi dan sebaran perjalanan menurut provinsi " + s + ".")}${fields(true, false)}${chart("rank", "Peringkat provinsi", "03 / BAR CHART")}${chart("tree", "Komposisi provinsi", "04 / TREEMAP")}${chart("box", "Distribusi per bulan", "05 / BOX PLOT")}${chart("trend", "Tren periode", "01 / LINE CHART")}</div>`;
+function mapPage() {
+  const side = filtersState.side;
+  return `<div class="page-grid">${intro("Peta sebaran perjalanan", "Peta choropleth menurut provinsi " + side + ". Semakin gelap warnanya, semakin besar jumlah perjalanan.")}${fields(true)}${card(`<div class="card-top"><div><div class="chart-type">08 / CHOROPLETH MAP</div><h3>Sebaran perjalanan provinsi ${side}</h3></div><label class="map-scale">Skala warna<select id="map-scale">${option("log", "Logaritmik", WisnuMap.scale)}${option("linear", "Linear", WisnuMap.scale)}</select></label></div><div class="plot-host map-host" id="plot-map"><div class="chart-empty"><div class="empty-message">${svg("map")}${apiError ? "Gagal memuat data" : "Memuat peta…"}</div></div></div><p id="insight-map" class="insight">${apiError ? esc(apiError) : "Memuat data…"}</p><p class="map-credit">Batas wilayah: <a href="https://github.com/denyherianto/indonesia-geojson-topojson-maps-with-38-provinces" target="_blank" rel="noopener">denyherianto, GeoJSON 38 provinsi</a> (CC BY 4.0, disederhanakan).</p>`, "chart-card span")}${card(`<div class="section-heading"><h3>Daftar provinsi</h3><small>Klik untuk menyorot di peta</small></div><ol class="map-rank" id="map-rank"></ol>`, "span")}</div>`;
+}
+async function drawMap() {
+  const side = filtersState.side,
+    selected = filtersState.province,
+    rank = D.rank(filtered(side, true)).filter(([, v]) => v > 0);
+  if (!rank.length) return;
+  document.getElementById("map-rank").innerHTML = rank
+    .map(
+      ([p, v]) =>
+        `<li><button data-province="${esc(p)}" aria-pressed="${p === selected}"><span>${esc(p)}</span><b>${fmt(v)}</b></button></li>`,
+    )
+    .join("");
+  const host = document.getElementById("plot-map");
+  try {
+    await WisnuMap.loadGeo();
+  } catch (e) {
+    host.textContent = "Peta gagal dimuat: " + e.message;
+    return;
+  }
+  // Halaman bisa sudah diganti saat GeoJSON masih diunduh.
+  if (!host.isConnected) return;
+  const total = rank.reduce((a, x) => a + x[1], 0),
+    index = rank.findIndex(([p]) => p === selected);
+  let text = `Tertinggi: ${rank[0][0]} (${fmt(rank[0][1])} perjalanan). Terendah: ${rank.at(-1)[0]} (${fmt(rank.at(-1)[1])}).`;
+  if (selected !== "all")
+    text =
+      index < 0
+        ? `${selected}: data tidak tersedia pada filter ini.`
+        : `${selected}: ${fmt(rank[index][1])} perjalanan, peringkat ${index + 1} dari ${rank.length}, ${((100 * rank[index][1]) / total).toFixed(1).replace(".", ",")}% dari total.`;
+  host.replaceChildren();
+  document.getElementById("insight-map").textContent = text;
+  await Plotly.newPlot(
+    host,
+    WisnuMap.traces(rank, selected),
+    {
+      paper_bgcolor: "transparent",
+      font: layout.font,
+      separators: ",.",
+      margin: { l: 0, r: 0, t: 0, b: 45 },
+      dragmode: "pan",
+      geo: {
+        visible: false,
+        projection: { type: "mercator" },
+        lonaxis: { range: [94.5, 141.5] },
+        lataxis: { range: [-11.5, 6.5] },
+        bgcolor: "transparent",
+      },
+    },
+    {
+      responsive: true,
+      displaylogo: false,
+      scrollZoom: false,
+      modeBarButtonsToRemove: ["lasso2d", "select2d"],
+    },
+  );
+  host.on("plotly_click", (e) => selectProvince(e.points[0].location));
+}
+function selectProvince(name) {
+  filtersState.province = filtersState.province === name ? "all" : name;
+  const y = window.scrollY;
+  // Tunda agar Plotly selesai memproses klik sebelum grafiknya diganti.
+  setTimeout(() => {
+    redraw();
+    window.scrollTo({ top: y, behavior: "instant" });
+  });
+}
 const layouts = {
   overview,
+  map: mapPage,
   trends: () =>
     `<div class="page-grid">${intro("Tren perjalanan bulanan", "Pola bulanan yang tercatat; satu tahun belum membuktikan musim berulang.")}${fields(true)}${chart("trend", "Perkembangan bulanan", "01 / LINE CHART")}${chart("heat", "Intensitas per provinsi dan bulan", "06 / HEATMAP")}</div>`,
   asal: () => provincePage("asal"),
@@ -331,6 +403,10 @@ function draw(id) {
     return;
   }
   if (id === "method") return;
+  if (id === "map") {
+    drawMap().catch(console.error);
+    return;
+  }
   const s = ["asal", "tujuan"].includes(id) ? id : filtersState.side,
     r = filtered(s),
     rank = D.rank(r),
@@ -602,6 +678,9 @@ view.addEventListener("change", (e) => {
       else filtersState.from = filtersState.to;
     }
     redraw();
+  } else if (e.target.id === "map-scale") {
+    WisnuMap.scale = e.target.value;
+    drawMap().catch(console.error);
   } else if (e.target.id === "table-side") {
     filtersState.side = e.target.value;
     tablePage = 0;
@@ -618,6 +697,7 @@ view.addEventListener("input", (e) => {
 view.addEventListener("click", (e) => {
   let b = e.target.closest("button");
   if (!b) return;
+  if (b.dataset.province) selectProvince(b.dataset.province);
   if (b.hasAttribute("data-reset")) {
     filtersState = {
       year: "all",

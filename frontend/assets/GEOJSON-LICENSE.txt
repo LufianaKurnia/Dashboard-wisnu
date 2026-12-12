@@ -1,0 +1,10 @@
+indonesia-38-provinsi.geojson
+
+Sumber : "Indonesia GeoJSON & TopoJSON Maps (38 Provinces)" oleh denyherianto
+         https://github.com/denyherianto/indonesia-geojson-topojson-maps-with-38-provinces
+Lisensi: Creative Commons Attribution 4.0 International (CC BY 4.0)
+         https://creativecommons.org/licenses/by/4.0/
+
+Perubahan dari berkas asli: nama provinsi disamakan dengan dataset WISNU
+(properti "provinsi"), properti lain dibuang, koordinat dibulatkan 4 desimal,
+arah cincin poligon disesuaikan untuk Plotly.
